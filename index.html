@@ -118,56 +118,82 @@ function posterRound(ctx,x,y,w,h,r,fill,stroke){
 }
 function posterFit(ctx,img,x,y,w,h){if(!img)return;const scale=Math.min(w/img.naturalWidth,h/img.naturalHeight),iw=img.naturalWidth*scale,ih=img.naturalHeight*scale;ctx.drawImage(img,x+(w-iw)/2,y+(h-ih)/2,iw,ih)}
 async function drawWinnerPoster(groups,demo,ballots){
-  const W=1600,margin=60,gap=24,cardW=(W-margin*2-gap)/2;
+  const W=1600,margin=54,gap=20,cardW=(W-margin*2-gap)/2;
   const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
   if(!ctx)throw Error('Afbeeldingen maken wordt niet ondersteund.');
   const images=new Map(await Promise.all([...new Set(groups.flatMap(g=>g.winners.map(w=>w.id)))].map(async id=>[id,await posterCover(id)])));
   const logo=await posterImage(document.querySelector('.forumlogo').src);
-  const titleFont='700 35px system-ui, sans-serif',gameFont='750 30px system-ui, sans-serif';
-  const measure=groups.map(g=>{
-    ctx.font=titleFont;const title=posterWrap(ctx,g.title.toUpperCase(),cardW-64);
-    const entries=g.winners.map(w=>{ctx.font=gameFont;const lines=posterWrap(ctx,DATA.games[w.id].name,cardW-218);return {...w,lines,h:Math.max(128,lines.length*35+48)}});
-    const body=entries.length?entries.reduce((n,e)=>n+e.h+12,0):100;
-    return {...g,title,entries,h:Math.max(260,42+title.length*42+body+25)};
-  });
-  const rowHeights=[];for(let i=0;i<measure.length;i+=2)rowHeights.push(Math.max(measure[i].h,measure[i+1]?.h||0));
-  const top=360,H=Math.max(2000,top+rowHeights.reduce((n,h)=>n+h+gap,0)+120);
+  const gold='#f3d48b',white='#faf7ee',muted='#c5bdc9';
+  const titleFont='750 29px system-ui, sans-serif',gameFont='750 32px system-ui, sans-serif',heroFont='850 52px system-ui, sans-serif';
+  const main=groups.find(g=>g.id==='goty');
+  const rest=groups.filter(g=>g.id!=='goty');
+  function measure(g,w,hero){
+    ctx.font=hero?'800 36px system-ui, sans-serif':titleFont;
+    const title=posterWrap(ctx,g.title.toUpperCase(),w-56);
+    const coverW=hero?250:144,coverH=hero?300:174,textOffset=coverW+52;
+    const entries=g.winners.map(e=>{ctx.font=hero?heroFont:gameFont;const lines=posterWrap(ctx,DATA.games[e.id].name,w-textOffset-28);return {...e,lines,h:Math.max(coverH,lines.length*(hero?59:37)+70)}});
+    const body=entries.length?entries.reduce((n,e)=>n+e.h,0)+Math.max(0,entries.length-1)*16:76;
+    return {...g,title,entries,coverW,coverH,textOffset,h:26+title.length*(hero?44:36)+18+body+25};
+  }
+  const hero=main?measure(main,W-2*margin,true):null;
+  const rows=[];
+  for(let i=0;i<rest.length;i+=2){
+    const pair=rest.slice(i,i+2),w=pair.length===1?W-2*margin:cardW;
+    const cards=pair.map(g=>measure(g,w,false));
+    rows.push({cards,w,h:Math.max(...cards.map(g=>g.h))});
+  }
+  const top=292,H=top+(hero?hero.h+gap:0)+rows.reduce((n,r)=>n+r.h+gap,0)+102;
   if(H>16000)throw Error('Te veel gedeelde winnaars voor één afbeelding.');
   canvas.width=W;canvas.height=H;
-  const bg=ctx.createLinearGradient(0,0,W,H);bg.addColorStop(0,'#101a35');bg.addColorStop(.28,'#171520');bg.addColorStop(.72,'#15141c');bg.addColorStop(1,'#37171d');ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
-  const glow=ctx.createRadialGradient(W/2,80,10,W/2,80,720);glow.addColorStop(0,'#cc9e3b25');glow.addColorStop(1,'#cc9e3b00');ctx.fillStyle=glow;ctx.fillRect(0,0,W,850);
-  if(logo){ctx.save();ctx.beginPath();ctx.roundRect(68,48,210,210,24);ctx.clip();posterFit(ctx,logo,68,48,210,210);ctx.restore()}
-  ctx.textAlign='left';ctx.textBaseline='top';ctx.fillStyle='#e8c67b';ctx.font='700 27px system-ui, sans-serif';ctx.fillText('NINTENDO SWITCH FORUM NEDERLANDS',310,65);
-  ctx.fillStyle='#f8f6f0';ctx.font='950 86px system-ui, sans-serif';ctx.fillText('GAME AWARDS 2026',306,105);
-  ctx.fillStyle='#e8c67b';ctx.font='850 53px system-ui, sans-serif';ctx.fillText(demo?'VOORBEELD • GEEN UITSLAG':'DE WINNAARS',310,207);
-  ctx.fillStyle='#c9c4d2';ctx.font='500 27px system-ui, sans-serif';ctx.fillText(demo?'Fictieve stemmen • uitsluitend een ontwerpvoorbeeld':Number(ballots).toLocaleString('nl-NL')+' ingezonden stemformulieren • gekozen door de community',68,294);
-  ctx.fillStyle='#e8c67b';ctx.fillRect(60,337,W-120,3);
-  let y=top;
-  for(let row=0;row<rowHeights.length;row++){
-    for(let col=0;col<2;col++){
-      const g=measure[row*2+col];if(!g)continue;
-      const x=margin+col*(cardW+gap),h=rowHeights[row];
-      posterRound(ctx,x,y,cardW,h,24,g.id==='goty'?'#31291f':'#22212b',g.id==='goty'?'#e8c67b':'#514c5a');
-      ctx.fillStyle='#e8c67b';ctx.font=titleFont;let yy=y+25;
-      for(const line of g.title){ctx.fillText(line,x+30,yy);yy+=42}
-      yy+=9;
-      if(!g.entries.length){ctx.fillStyle='#b9b5c2';ctx.font='500 30px system-ui, sans-serif';ctx.fillText('Geen geldige stemmen',x+30,yy+22)}
-      for(const e of g.entries){
-        const img=images.get(e.id);posterRound(ctx,x+26,yy,136,120,12,'#14141c');
-        posterFit(ctx,img,x+30,yy+4,128,112);
-        if(!img){ctx.fillStyle='#b9b5c2';ctx.font='600 25px system-ui, sans-serif';ctx.fillText('GAME',x+55,yy+47)}
-        ctx.fillStyle='#f8f6f0';ctx.font=gameFont;let ty=yy+4;
-        for(const line of e.lines){ctx.fillText(line,x+180,ty);ty+=35}
-        ctx.font='600 23px system-ui, sans-serif';ctx.fillStyle='#e8c67b';
-        const pct=(100*e.votes/g.total).toLocaleString('nl-NL',{maximumFractionDigits:1});
-        ctx.fillText((g.entries.length>1?'Gedeelde 1e • ':'')+pct+'% · '+e.votes.toLocaleString('nl-NL')+' stemmen',x+180,ty+7);
-        yy+=e.h+12;
-      }
-    }
-    y+=rowHeights[row]+gap;
+  ctx.textAlign='left';ctx.textBaseline='top';
+  const bg=ctx.createLinearGradient(0,0,W,H);bg.addColorStop(0,'#10172d');bg.addColorStop(.24,'#17121d');bg.addColorStop(.7,'#14131c');bg.addColorStop(1,'#29151e');ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
+  const glow=ctx.createRadialGradient(W/2,135,0,W/2,135,880);glow.addColorStop(0,'#dfad4b37');glow.addColorStop(1,'#dfad4b00');ctx.fillStyle=glow;ctx.fillRect(0,0,W,1000);
+  // Deterministic subtle gold particles, never on top of text.
+  for(let i=0;i<64;i++){const x=(i*173+37)%W,y=(i*67+11)%280;ctx.fillStyle=i%4===0?'#f7d58b80':'#f7d58b25';ctx.beginPath();ctx.arc(x,y,i%4===0?2.8:1.2,0,Math.PI*2);ctx.fill()}
+  if(logo){ctx.save();ctx.beginPath();ctx.roundRect(56,36,184,184,22);ctx.clip();posterFit(ctx,logo,56,36,184,184);ctx.restore()}
+  ctx.fillStyle=gold;ctx.font='750 27px system-ui, sans-serif';ctx.fillText('NINTENDO SWITCH FORUM NEDERLANDS',274,43);
+  ctx.fillStyle=white;ctx.font='950 80px system-ui, sans-serif';ctx.fillText('GAME AWARDS 2026',270,82);
+  ctx.fillStyle=gold;ctx.font='850 42px system-ui, sans-serif';ctx.fillText(demo?'VOORBEELD • GEEN UITSLAG':'DE WINNAARS',274,172);
+  ctx.fillStyle=muted;ctx.font='500 24px system-ui, sans-serif';ctx.fillText(demo?'Fictieve stemmen • uitsluitend een ontwerpvoorbeeld':Number(ballots).toLocaleString('nl-NL')+' ingezonden stemformulieren • gekozen door de community',56,245);
+  const line=ctx.createLinearGradient(56,0,W-56,0);line.addColorStop(0,'#8e6535');line.addColorStop(.5,'#ffe9a8');line.addColorStop(1,'#8e6535');ctx.fillStyle=line;ctx.fillRect(54,277,W-108,3);
+  function trophy(x,y){
+    ctx.save();ctx.translate(x,y);ctx.strokeStyle=gold;ctx.fillStyle=gold;ctx.lineWidth=5;ctx.lineCap='round';ctx.lineJoin='round';
+    ctx.beginPath();ctx.moveTo(12,5);ctx.lineTo(46,5);ctx.lineTo(43,27);ctx.quadraticCurveTo(29,48,15,27);ctx.closePath();ctx.fill();
+    ctx.beginPath();ctx.moveTo(12,11);ctx.lineTo(3,11);ctx.quadraticCurveTo(3,29,17,29);ctx.moveTo(46,11);ctx.lineTo(55,11);ctx.quadraticCurveTo(55,29,41,29);ctx.moveTo(29,35);ctx.lineTo(29,51);ctx.moveTo(17,54);ctx.lineTo(41,54);ctx.stroke();ctx.restore();
   }
-  ctx.textAlign='center';ctx.fillStyle='#e8c67b';ctx.font='700 30px system-ui, sans-serif';ctx.fillText(demo?'VOORBEELD — NIET DE ECHTE WINNAARS':'Bedankt voor jullie stemmen!',W/2,H-91);
-  ctx.fillStyle='#aaa5b7';ctx.font='500 22px system-ui, sans-serif';ctx.fillText('Onafhankelijke fanverkiezing • game-artwork van de rechthebbenden',W/2,H-46);
+  function card(g,x,y,w,h,featured){
+    if(featured){
+      const gr=ctx.createLinearGradient(x,y,x+w,y+h);gr.addColorStop(0,'#4a3520');gr.addColorStop(.44,'#29201c');gr.addColorStop(1,'#251b25');
+      posterRound(ctx,x,y,w,h,26,gr,'#e8c67b');
+      ctx.save();ctx.beginPath();ctx.roundRect(x+2,y+2,w-4,h-4,24);ctx.clip();
+      const shine=ctx.createRadialGradient(x+120,y+100,0,x+120,y+100,530);shine.addColorStop(0,'#efbd5738');shine.addColorStop(1,'#efbd5700');ctx.fillStyle=shine;ctx.fillRect(x,y,w,h);
+      ctx.restore();trophy(x+w-90,y+20);
+    }else posterRound(ctx,x,y,w,h,20,'#23212b','#60503e');
+    ctx.fillStyle=gold;ctx.font=featured?'800 36px system-ui, sans-serif':titleFont;let yy=y+24;
+    for(const t of g.title){ctx.fillText(t,x+26,yy);yy+=featured?44:36}
+    yy+=18;
+    if(!g.entries.length){ctx.fillStyle=muted;ctx.font='500 30px system-ui, sans-serif';ctx.fillText('Geen geldige stemmen',x+28,yy+12)}
+    for(const e of g.entries){
+      const img=images.get(e.id),bx=x+25,by=yy+(e.h-g.coverH)/2;
+      posterRound(ctx,bx,by,g.coverW,g.coverH,12,'#14141b',featured?'#b68b49':'#3b3544');
+      posterFit(ctx,img,bx+5,by+5,g.coverW-10,g.coverH-10);
+      if(!img){ctx.fillStyle=muted;ctx.font='600 23px system-ui, sans-serif';ctx.textAlign='center';ctx.fillText('GAME',bx+g.coverW/2,by+g.coverH/2-12);ctx.textAlign='left'}
+      const tx=x+g.textOffset,lh=featured?59:37;
+      let ty=yy+Math.max(0,(e.h-(e.lines.length*lh+50))/2);
+      ctx.fillStyle=white;ctx.font=featured?heroFont:gameFont;
+      for(const t of e.lines){ctx.fillText(t,tx,ty);ty+=lh}
+      ctx.fillStyle=gold;ctx.font=featured?'750 32px system-ui, sans-serif':'650 25px system-ui, sans-serif';
+      const pct=(100*e.votes/g.total).toLocaleString('nl-NL',{maximumFractionDigits:1});
+      const stats=(g.entries.length>1?'Gedeelde 1e • ':'')+pct+'% · '+e.votes.toLocaleString('nl-NL')+' stemmen';
+      ctx.fillText(stats,tx,ty+10,w-g.textOffset-25);
+      yy+=e.h+16;
+    }
+  }
+  let y=top;
+  if(hero){card(hero,margin,y,W-2*margin,hero.h,true);y+=hero.h+gap}
+  for(const row of rows){row.cards.forEach((g,i)=>card(g,margin+i*(row.w+gap),y,row.w,row.h,false));y+=row.h+gap}
+  ctx.textAlign='center';ctx.fillStyle=gold;ctx.font='750 28px system-ui, sans-serif';ctx.fillText(demo?'VOORBEELD — NIET DE ECHTE WINNAARS':'Bedankt voor jullie stemmen!',W/2,H-75);
+  ctx.fillStyle=muted;ctx.font='500 21px system-ui, sans-serif';ctx.fillText('Onafhankelijke fanverkiezing • game-artwork van de rechthebbenden',W/2,H-35);
   return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error('PNG maken mislukt.')),'image/png'));
 }
 async function makeWinnerPoster(demo){
