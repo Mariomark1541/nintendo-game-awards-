@@ -1,4 +1,4 @@
-name: Store game covers locally (17 nominees)
+name: Store game covers locally (35 nominees)
 on:
   workflow_dispatch:
   push:
@@ -19,6 +19,40 @@ jobs:
           import json, pathlib, re, urllib.request, concurrent.futures
           src=pathlib.Path('index.html').read_text()
           urls=json.loads(re.search(r'const COVERS=(\{[^\n]*\});',src).group(1))
+          from html.parser import HTMLParser
+          from urllib.parse import urljoin, urlparse
+          pages=json.loads(re.search(r'const COVER_PAGES=(\{[^\n]*\});',src).group(1))
+          class ArtParser(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.boxes=[]
+                  self.meta=[]
+              def handle_starttag(self,tag,attrs):
+                  a=dict(attrs)
+                  if tag=='meta' and a.get('property',a.get('name','')).lower() in ('og:image','og:image:secure_url','twitter:image'):
+                      if a.get('content'): self.meta.append(a['content'])
+                  if tag=='img':
+                      u=a.get('data-src') or a.get('src') or ''
+                      label=' '.join((u,a.get('alt',''),a.get('class',''))).lower()
+                      if u and any(x in label for x in ('boxart','box_art','packshot','pack_shot','packaging','packaged','box-art','gamecover','game_cover')):
+                          self.boxes.append(u)
+          def page_art(page):
+              try:
+                  req=urllib.request.Request(page,headers={'User-Agent':'Mozilla/5.0 (compatible; NintendoForumAwards/1.0)'})
+                  with urllib.request.urlopen(req,timeout=25) as res:
+                      if not res.headers.get_content_type().startswith('text/html'): return []
+                      body=res.read(5*1024*1024).decode('utf-8','replace')
+                      base=res.geturl()
+                  parser=ArtParser()
+                  parser.feed(body)
+                  result=[]
+                  for u in parser.boxes+parser.meta:
+                      u=urljoin(base,u)
+                      if urlparse(u).scheme=='https' and u not in result: result.append(u)
+                  return result[:8]
+              except Exception as e:
+                  print('Page source unavailable',page,type(e).__name__)
+                  return []
           out=pathlib.Path('assets/covers')
           out.mkdir(parents=True,exist_ok=True)
           def fetch(item):
@@ -26,6 +60,7 @@ jobs:
               target=out/(name+'.jpg')
               if target.exists() and target.stat().st_size>1000:
                   return name,'already stored'
+              sources=list(sources)+page_art(pages[name]) if name in pages else list(sources)
               for url in sources:
                   try:
                       req=urllib.request.Request(url,headers={'User-Agent':'Mozilla/5.0 (compatible; NintendoForumAwards/1.0)'})
