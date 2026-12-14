@@ -1,4 +1,4 @@
-name: Store game covers locally
+name: Store game covers locally (complete set)
 on:
   workflow_dispatch:
   push:
