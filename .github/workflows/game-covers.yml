@@ -1,0 +1,65 @@
+name: Store game covers locally
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/game-covers.yml'
+permissions:
+  contents: write
+jobs:
+  covers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install image converter
+        run: python -m pip install Pillow==11.3.0
+      - name: Download verified image files
+        run: |
+          python - <<'PY'
+          import json, pathlib, re, urllib.request, concurrent.futures
+          src=pathlib.Path('index.html').read_text()
+          urls=json.loads(re.search(r'const COVERS=(\{[^\n]*\});',src).group(1))
+          out=pathlib.Path('assets/covers')
+          out.mkdir(parents=True,exist_ok=True)
+          def fetch(item):
+              name, sources=item
+              target=out/(name+'.jpg')
+              if target.exists() and target.stat().st_size>1000:
+                  return name,'already stored'
+              for url in sources:
+                  try:
+                      req=urllib.request.Request(url,headers={'User-Agent':'Mozilla/5.0 (compatible; NintendoForumAwards/1.0)'})
+                      with urllib.request.urlopen(req,timeout=20) as res:
+                          data=res.read(4*1024*1024+1)
+                          mime=res.headers.get_content_type()
+                      if not mime.startswith('image/') or not 1000<len(data)<=4*1024*1024:
+                          continue
+                      if not (data.startswith(b'\xff\xd8\xff') or data.startswith(b'\x89PNG\r\n\x1a\n') or (data.startswith(b'RIFF') and data[8:12]==b'WEBP')):
+                          continue
+                      # Convert to JPEG for matching file extension.
+                      from PIL import Image, ImageOps
+                      import io
+                      with Image.open(io.BytesIO(data)) as im:
+                          im=ImageOps.exif_transpose(im)
+                          im.thumbnail((720,1000))
+                          if im.mode in ('RGBA','LA'):
+                              background=Image.new('RGB',im.size,'white')
+                              background.paste(im,mask=im.getchannel('A'))
+                              im=background
+                          im.convert('RGB').save(target,'JPEG',quality=88)
+                      return name,'stored'
+                  except Exception as e:
+                      print(name,type(e).__name__)
+              return name,'unavailable'
+          with concurrent.futures.ThreadPoolExecutor(max_workers=5) as pool:
+              results=list(pool.map(fetch,urls.items()))
+          for name,status in results: print(name,status)
+          PY
+      - name: Commit downloaded covers
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/covers
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Store game cover images locally"
+          git push
