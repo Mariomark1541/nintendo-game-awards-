@@ -1,0 +1,60 @@
+name: Normalize all game cover margins
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/normalize-covers.yml'
+permissions:
+  contents: write
+jobs:
+  normalize:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python -m pip install Pillow==11.3.0
+      - name: Remove plain outer photo margins without cropping artwork
+        run: |
+          python - <<'PY'
+          import json, pathlib, re
+          from PIL import Image, ImageChops, ImageOps
+          source=pathlib.Path('index.html').read_text()
+          games=json.loads(re.search(r'const DATA=(\{[^\n]*\});',source).group(1))['games']
+          target=pathlib.Path('assets/normalized-covers')
+          target.mkdir(parents=True,exist_ok=True)
+          for game in games:
+              p=pathlib.Path('assets/retail-covers')/(game+'.jpg')
+              if not p.exists(): p=pathlib.Path('assets/covers')/(game+'.jpg')
+              if not p.exists(): raise FileNotFoundError(p)
+              with Image.open(p) as original:
+                  im=ImageOps.exif_transpose(original).convert('RGB')
+              w,h=im.size
+              # A photo on a plain white background has nearly white entire
+              # outer rows or columns. Only strip contiguous outer rows/cols.
+              mask=ImageChops.difference(im,Image.new('RGB',im.size,'white')).convert('L').point(lambda x:255 if x>22 else 0)
+              l,t,r,b=0,0,w,h
+              def nonwhite_fraction(rect):
+                  hist=mask.crop(rect).histogram()
+                  return hist[255]/max(1,sum(hist))
+              while l<w*.3 and nonwhite_fraction((l,0,l+1,h))<.015: l+=1
+              while r>w*.7 and nonwhite_fraction((r-1,0,r,h))<.015: r-=1
+              while t<h*.2 and nonwhite_fraction((l,t,r,t+1))<.015: t+=1
+              while b>h*.8 and nonwhite_fraction((l,b-1,r,b))<.015: b-=1
+              # Keep a small safety margin around the print.
+              bounds=(max(0,l-2),max(0,t-2),min(w,r+2),min(h,b+2))
+              trimmed=im.crop(bounds)
+              # Do not crop images that do not resolve to a portrait cover.
+              if trimmed.width/trimmed.height<=.83 and trimmed.width*trimmed.height>=w*h*.32:
+                  im=trimmed
+              im.thumbnail((720,1000),Image.Resampling.LANCZOS)
+              im.save(target/(game+'.jpg'),'JPEG',quality=93,optimize=True)
+              print(game, (w,h), '->', im.size)
+          assert len(list(target.glob('*.jpg')))==len(games)
+          PY
+      - name: Commit normalized artwork
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/normalized-covers
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Normalize all 35 game cover margins"
+          git push
